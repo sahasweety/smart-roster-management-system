@@ -34,7 +34,7 @@ logger = logging.getLogger("rosterflow.scheduling")
 
 @dataclass(frozen=True)
 class SolverConfig:
-    time_limit_seconds: float = 5.0
+    time_limit_seconds: float = 15.0
     weight_preferred_off: int = 10
     weight_primary_assignment: int = 25
     weight_workload_fairness: int = 5
