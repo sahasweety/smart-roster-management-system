@@ -474,3 +474,37 @@ def test_15_lexicographic_minimizes_shortfall_before_preferences(db):
     res = generate_monthly_roster(db, month=3, year=2027)
     assert res.solver_status == "OPTIMAL"
     assert res.mandatory_conflicts == 0
+
+
+def test_16_cpsat_prevents_overlapping_and_overnight_shifts(db):
+    from app.models import SchedulingConflict
+
+    s_day = _base_shift(db, "DAY", time(9, 0), time(18, 0), overnight=False)
+    s_aft = _base_shift(db, "AFT", time(14, 0), time(23, 0), overnight=False)
+    s_night = _base_shift(db, "NIGHT", time(22, 0), time(7, 0), overnight=True)
+    s_day.max_concurrent_processes = 1
+    s_aft.max_concurrent_processes = 1
+    s_night.max_concurrent_processes = 1
+
+    b1 = Brand(name="B1", code="B1")
+    b2 = Brand(name="B2", code="B2")
+    p1 = Process(name="CS", code="CS")
+    p2 = Process(name="ACC", code="ACC")
+    e = Employee(employee_code="E1", name="Emp 1", email="e1@t.io", max_processes_per_shift=2)
+    db.add_all([b1, b2, p1, p2, e])
+    db.flush()
+    db.add_all([
+        EmployeeBrandProcessAssignment(employee_id=e.id, brand_id=b1.id, process_id=p1.id),
+        EmployeeBrandProcessAssignment(employee_id=e.id, brand_id=b2.id, process_id=p2.id),
+        CoverageRequirement(brand_id=b1.id, process_id=p1.id, min_daily_staff=1),
+        CoverageRequirement(brand_id=b2.id, process_id=p2.id, min_daily_staff=1),
+    ])
+    db.commit()
+
+    res = generate_monthly_roster(db, month=3, year=2027)
+    overlaps = (
+        db.query(SchedulingConflict)
+        .filter_by(roster_period_id=res.roster_period.id, conflict_type="overlapping_shift")
+        .count()
+    )
+    assert overlaps == 0

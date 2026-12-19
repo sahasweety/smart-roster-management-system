@@ -322,6 +322,7 @@ def generate_monthly_roster(
                 model.Add(sf_var == req.min_daily_staff)
 
     # Hard Constraint 2: Daily capacity across all shifts & per-shift capacity
+    shift_active: dict[tuple[int, int, int], cp_model.IntVar] = {}
     for e in employees:
         for d_idx in range(len(dates)):
             day_vars = [
@@ -343,6 +344,38 @@ def generate_monthly_roster(
                 if s_vars:
                     cap = min(e.max_processes_per_shift, s.max_concurrent_processes)
                     model.Add(sum(s_vars) <= cap)
+                    sa_var = model.NewBoolVar(f"sa_{e.id}_{s.id}_{d_idx}")
+                    model.AddMaxEquality(sa_var, s_vars)
+                    shift_active[(e.id, s.id, d_idx)] = sa_var
+
+    # Hard Constraint 2b: Prevent time-overlapping shifts (same-day & adjacent-date overnight)
+    ref_d = date(2026, 1, 1)
+    same_day_overlaps: list[tuple[int, int]] = []
+    next_day_overlaps: list[tuple[int, int]] = []
+    for i, s1 in enumerate(shifts):
+        w1_start, w1_end = shift_time_window(ref_d, s1)
+        for s2 in shifts[i + 1 :]:
+            w2_start, w2_end = shift_time_window(ref_d, s2)
+            if intervals_overlap(w1_start, w1_end, w2_start, w2_end):
+                same_day_overlaps.append((s1.id, s2.id))
+        for s2 in shifts:
+            w2_next_start, w2_next_end = shift_time_window(ref_d + timedelta(days=1), s2)
+            if intervals_overlap(w1_start, w1_end, w2_next_start, w2_next_end):
+                next_day_overlaps.append((s1.id, s2.id))
+
+    for e in employees:
+        for d_idx in range(len(dates)):
+            for s1_id, s2_id in same_day_overlaps:
+                v1 = shift_active.get((e.id, s1_id, d_idx))
+                v2 = shift_active.get((e.id, s2_id, d_idx))
+                if v1 is not None and v2 is not None:
+                    model.Add(v1 + v2 <= 1)
+            if d_idx + 1 < len(dates):
+                for s1_id, s2_id in next_day_overlaps:
+                    v1 = shift_active.get((e.id, s1_id, d_idx))
+                    v2 = shift_active.get((e.id, s2_id, d_idx + 1))
+                    if v1 is not None and v2 is not None:
+                        model.Add(v1 + v2 <= 1)
 
     # Hard Constraint 3: Mandatory weekly rest (at least 1 rest day in every 7-day window)
     for e in employees:
