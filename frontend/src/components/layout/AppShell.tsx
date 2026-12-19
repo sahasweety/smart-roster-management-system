@@ -17,6 +17,8 @@ import {
   Users,
   Bell,
   LogOut,
+  Menu,
+  X,
 } from "lucide-react";
 
 import {
@@ -72,6 +74,7 @@ export function AppShell({
     pods: { id: number; name: string; lead_name: string | null; employee_count: number }[];
   } | null>(null);
   const [searching, setSearching] = useState(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
   useEffect(() => {
     const q = searchQuery.trim();
@@ -158,9 +161,76 @@ export function AppShell({
   }
 
   return (
-    <div className="min-h-screen flex bg-[#F7F8FA] text-[#202939]">
-      {/* Dark Navy Sidebar */}
-      <aside className="w-60 shrink-0 bg-[#172D4D] text-white flex flex-col border-r border-[#172D4D]">
+    <div className="min-h-screen flex bg-[#F7F8FA] text-[#202939] overflow-x-hidden">
+      {/* Mobile Navigation Drawer */}
+      {mobileNavOpen && (
+        <div className="fixed inset-0 z-50 flex md:hidden">
+          <div
+            className="fixed inset-0 bg-black/50"
+            onClick={() => setMobileNavOpen(false)}
+          />
+          <aside className="relative w-64 max-w-[80vw] bg-[#172D4D] text-white flex flex-col z-10">
+            <div className="h-14 px-5 flex items-center justify-between border-b border-white/10">
+              <div>
+                <div className="text-sm font-semibold tracking-tight text-white">RosterFlow</div>
+                <div className="text-[11px] text-white/60">Workforce Operations</div>
+              </div>
+              <button
+                aria-label="Close navigation"
+                onClick={() => setMobileNavOpen(false)}
+                className="p-1 rounded text-white/70 hover:text-white"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <nav className="flex-1 px-3 py-4 space-y-6 overflow-y-auto">
+              {NAV_SECTIONS.map((section) => (
+                <div key={section.title}>
+                  <div className="px-2 mb-1.5 text-[10px] font-semibold tracking-wider text-white/45 uppercase">
+                    {section.title}
+                  </div>
+                  <div className="space-y-0.5">
+                    {section.items.map((item) => {
+                      const Icon = item.icon;
+                      const active = pathname === item.href;
+                      return (
+                        <Link
+                          key={item.href}
+                          href={item.href}
+                          onClick={() => setMobileNavOpen(false)}
+                          className={`flex items-center gap-2.5 px-2.5 py-2.5 rounded-md text-xs font-medium transition-colors ${
+                            active
+                              ? "bg-[#3478F6] text-white"
+                              : "text-white/75 hover:bg-white/10 hover:text-white"
+                          }`}
+                        >
+                          <Icon className="w-4 h-4 shrink-0" />
+                          <span>{item.label}</span>
+                        </Link>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+            </nav>
+            <div className="p-3 border-t border-white/10">
+              <button
+                onClick={() => {
+                  setAuthToken(null);
+                  window.location.href = "/login";
+                }}
+                className="w-full flex items-center gap-2 px-2.5 py-2 rounded-md text-xs text-white/70 hover:bg-white/10 hover:text-white transition-colors"
+              >
+                <LogOut className="w-4 h-4" />
+                <span>Sign out</span>
+              </button>
+            </div>
+          </aside>
+        </div>
+      )}
+
+      {/* Desktop Dark Navy Sidebar */}
+      <aside className="hidden md:flex w-60 shrink-0 bg-[#172D4D] text-white flex-col border-r border-[#172D4D]">
         <div className="h-14 px-5 flex items-center border-b border-white/10">
           <div>
             <div className="text-sm font-semibold tracking-tight text-white">
@@ -232,7 +302,7 @@ export function AppShell({
           </div>
 
           <div className="flex items-center gap-3">
-            <div className="relative hidden sm:block">
+            <div className="relative block">
               <Search className="w-3.5 h-3.5 text-[#738096] absolute left-2.5 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
@@ -256,11 +326,11 @@ export function AppShell({
                     }
                   }
                 }}
-                placeholder="Search employees, brands, pods..."
-                className="pl-8 pr-3 py-1.5 text-xs bg-[#F7F8FA] border border-[#E5E9F0] rounded-md focus:outline-none focus:border-[#3478F6] w-72"
+                placeholder="Search..."
+                className="pl-8 pr-3 py-1.5 text-xs bg-[#F7F8FA] border border-[#E5E9F0] rounded-md focus:outline-none focus:border-[#3478F6] w-36 sm:w-72"
               />
               {searchQuery.trim().length >= 2 && (
-                <div className="absolute right-0 mt-1.5 w-96 bg-white border border-[#E5E9F0] rounded-lg shadow-lg z-50 max-h-96 overflow-y-auto p-2 text-xs space-y-2">
+                <div className="absolute right-0 mt-1.5 w-80 sm:w-96 max-w-[calc(100vw-2rem)] bg-white border border-[#E5E9F0] rounded-lg shadow-lg z-50 max-h-96 overflow-y-auto p-2 text-xs space-y-2">
                   {searching && <div className="p-2 text-[#738096]">Searching...</div>}
                   {!searching && searchResults && (
                     <>
