@@ -46,7 +46,8 @@ export default function LoginPage() {
               required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              className="w-full px-3 py-2 text-sm border border-[#E5E9F0] rounded-md focus:outline-none focus:border-[#3478F6]"
+              placeholder="name@company.com"
+              className="w-full px-3 py-2 text-sm bg-[#111827] text-white caret-white placeholder:text-[#9CA3AF] border border-[#374151] rounded-md focus:outline-none focus:border-[#3478F6] focus:ring-1 focus:ring-[#3478F6] [color-scheme:dark] [&:-webkit-autofill]:shadow-[inset_0_0_0_1000px_#111827] [&:-webkit-autofill]:[-webkit-text-fill-color:#ffffff]"
             />
           </div>
           <div>
@@ -56,7 +57,8 @@ export default function LoginPage() {
               required
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              className="w-full px-3 py-2 text-sm border border-[#E5E9F0] rounded-md focus:outline-none focus:border-[#3478F6]"
+              placeholder="Enter your password"
+              className="w-full px-3 py-2 text-sm bg-[#111827] text-white caret-white placeholder:text-[#9CA3AF] border border-[#374151] rounded-md focus:outline-none focus:border-[#3478F6] focus:ring-1 focus:ring-[#3478F6] [color-scheme:dark] [&:-webkit-autofill]:shadow-[inset_0_0_0_1000px_#111827] [&:-webkit-autofill]:[-webkit-text-fill-color:#ffffff]"
             />
           </div>
           <button
