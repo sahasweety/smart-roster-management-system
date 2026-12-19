@@ -45,6 +45,19 @@ npm install
 npm run dev
 ```
 
+## Deployment (Render + Vercel)
+- **Backend (Render)**:
+  - Root Directory: `backend` (or use root `render.yaml`)
+  - Build Command: `pip install -r requirements.txt`
+  - Start Command: `alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port $PORT`
+  - Health Check: `/health`
+  - Required Env Vars: `DATABASE_URL`, `SECRET_KEY`, `ENVIRONMENT=production`, `CORS_ORIGINS=https://<your-vercel-app>.vercel.app`
+  - Optional AI Env Vars: `OPENAI_API_KEY`, `GEMINI_API_KEY`
+  - Initial Production Seed (run once manually): `python -c "from app.core.database import SessionLocal; from app.seed.seed_data import seed_database; db = SessionLocal(); print(seed_database(db)); db.close()"`
+- **Frontend (Vercel)**:
+  - Root Directory: `frontend`
+  - Required Env Var: `NEXT_PUBLIC_API_URL=https://<your-render-api>.onrender.com/api/v1`
+
 ## Sample Data & Demo Accounts
 - **Seeded Scale**: 36 employees, 4 pods (with pod leads), 15 D2C brands (12 single-resource [80%], 3 multi-resource [20%]), 5 processes (`CS`, `ACC`, `RET`, `NDR`, `ESC`), 3 shift definitions (`DAY`, `AFT`, `NIGHT`).
 - **Demo Users** (seeded in `seed_data.py`): `ops.director@rosterflow.io` (`admin`), `manager@rosterflow.io` (`ops_manager`).
