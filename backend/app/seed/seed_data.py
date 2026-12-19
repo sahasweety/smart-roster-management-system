@@ -37,27 +37,64 @@ def seed_database(db: Session) -> dict[str, int | str]:
     - Public holidays, leaves, comp-offs and weekly rest
     """
 
-    # Prevent accidental duplicate seeding.
-    if db.query(Employee).count() > 0:
+    op_counts = {
+        "pods": db.query(Pod).count(),
+        "employees": db.query(Employee).count(),
+        "brands": db.query(Brand).count(),
+        "processes": db.query(Process).count(),
+        "shifts": db.query(ShiftDefinition).count(),
+        "assignments": db.query(EmployeeBrandProcessAssignment).count(),
+        "operating_calendars": db.query(OperatingCalendar).count(),
+        "coverage_requirements": db.query(CoverageRequirement).count(),
+        "public_holidays": db.query(PublicHoliday).count(),
+        "mandatory_weekly_rest": db.query(MandatoryWeeklyRest).count(),
+        "preferred_weekly_offs": db.query(PreferredWeeklyOff).count(),
+        "leave_requests": db.query(LeaveRequest).count(),
+        "comp_offs": db.query(CompOff).count(),
+    }
+    expected_counts = {
+        "pods": 4,
+        "employees": 36,
+        "brands": 15,
+        "processes": 5,
+        "shifts": 3,
+        "assignments": 51,
+        "operating_calendars": 18,
+        "coverage_requirements": 15,
+        "public_holidays": 2,
+        "mandatory_weekly_rest": 36,
+        "preferred_weekly_offs": 36,
+        "leave_requests": 3,
+        "comp_offs": 1,
+    }
+    if op_counts == expected_counts:
         return {"status": "already_seeded"}
+    if any(v > 0 for v in op_counts.values()):
+        raise ValueError(
+            f"Partial or unexpected operational data detected ({op_counts}); aborting without changes."
+        )
 
     try:
-        # 1. Demo Users
-        admin_user = User(
-            email="ops.director@rosterflow.io",
-            full_name="Ananya Sharma",
-            hashed_password=hash_password("Admin@123"),
-            role="admin",
-        )
+        # 1. Demo Users (preserve existing accounts without overwriting hashes or roles)
+        admin_user = db.query(User).filter(User.email == "ops.director@rosterflow.io").first()
+        if admin_user is None:
+            admin_user = User(
+                email="ops.director@rosterflow.io",
+                full_name="Ananya Sharma",
+                hashed_password=hash_password("Admin@123"),
+                role="admin",
+            )
+            db.add(admin_user)
 
-        manager_user = User(
-            email="manager@rosterflow.io",
-            full_name="Rohan Verma",
-            hashed_password=hash_password("Manager@123"),
-            role="ops_manager",
-        )
-
-        db.add_all([admin_user, manager_user])
+        manager_user = db.query(User).filter(User.email == "manager@rosterflow.io").first()
+        if manager_user is None:
+            manager_user = User(
+                email="manager@rosterflow.io",
+                full_name="Rohan Verma",
+                hashed_password=hash_password("Manager@123"),
+                role="ops_manager",
+            )
+            db.add(manager_user)
         db.flush()
 
         # 2. Shift Definitions
