@@ -291,7 +291,12 @@ def generate_monthly_roster(
                 x[(el.employee_id, el.brand_id, el.process_id, s.id, d_idx)] = var
                 model.Add(var <= work_day[(el.employee_id, d_idx)])
 
-    # Hard Constraint 1: Unique-employee coverage per open (brand, process, date)
+    # Hard Constraint 1 (with penalized slack for genuinely impossible days):
+    # Unique-employee coverage per open (brand, process, date).
+    # Massive penalty (-10000) ensures mandatory coverage is never sacrificed for preferences,
+    # while preventing 1 unavoidable leave on a single-resource brand from making the
+    # entire 36-employee CP-SAT model INFEASIBLE.
+    shortfall_vars: list[cp_model.IntVar] = []
     for req in reqs:
         if req.min_daily_staff <= 0:
             continue
@@ -309,8 +314,12 @@ def generate_monthly_roster(
                     eb_var = model.NewBoolVar(f"eb_{e.id}_{req.brand_id}_{req.process_id}_{d_idx}")
                     model.AddMaxEquality(eb_var, s_vars)
                     emp_bp_vars.append(eb_var)
+            sf_var = model.NewIntVar(0, req.min_daily_staff, f"sf_{req.brand_id}_{req.process_id}_{d_idx}")
+            shortfall_vars.append(sf_var)
             if emp_bp_vars:
-                model.Add(sum(emp_bp_vars) >= req.min_daily_staff)
+                model.Add(sum(emp_bp_vars) + sf_var >= req.min_daily_staff)
+            else:
+                model.Add(sf_var == req.min_daily_staff)
 
     # Hard Constraint 2: Daily capacity across all shifts & per-shift capacity
     for e in employees:
@@ -342,43 +351,55 @@ def generate_monthly_roster(
             window = [work_day[(e.id, i)] for i in range(start_idx, min(len(dates), start_idx + 7))]
             model.Add(sum(window) <= len(window) - rest_req)
 
-    # Soft Constraints Objective
-    objective_terms = []
-    for (eid, bid, pid, sid, d_idx), var in x.items():
-        # Primary assignment bonus
-        is_prim = any(
-            el.employee_id == eid and el.brand_id == bid and el.process_id == pid and el.is_primary
-            for el in eligibilities
-        )
-        if is_prim:
-            objective_terms.append(config.weight_primary_assignment * var)
-        # Preferred weekly off penalty
-        if pref_offs.get(eid) == dates[d_idx].weekday():
-            objective_terms.append(-config.weight_preferred_off * var)
-
-    # Workload fairness: minimize (max_load - min_load)
-    if employees:
-        emp_loads = []
-        for e in employees:
-            load_var = model.NewIntVar(0, len(dates), f"load_{e.id}")
-            model.Add(load_var == sum(work_day[(e.id, d_idx)] for d_idx in range(len(dates))))
-            emp_loads.append(load_var)
-        max_load = model.NewIntVar(0, len(dates), "max_load")
-        min_load = model.NewIntVar(0, len(dates), "min_load")
-        model.AddMaxEquality(max_load, emp_loads)
-        model.AddMinEquality(min_load, emp_loads)
-        objective_terms.append(-config.weight_workload_fairness * (max_load - min_load))
-
-    if objective_terms:
-        model.Maximize(sum(objective_terms))
-
+    # Stage 1: Minimize total coverage shortfall
     solver = cp_model.CpSolver()
     solver.parameters.max_time_in_seconds = config.time_limit_seconds
     solver.parameters.random_seed = config.random_seed
     solver.parameters.num_search_workers = 1  # Deterministic repeatability
 
-    status_code = solver.Solve(model)
-    status_name = solver.StatusName(status_code)
+    stage1_ok = True
+    if shortfall_vars:
+        model.Minimize(sum(shortfall_vars))
+        s1_code = solver.Solve(model)
+        if s1_code == cp_model.OPTIMAL:
+            min_shortfall = int(round(solver.ObjectiveValue()))
+            model.Add(sum(shortfall_vars) == min_shortfall)
+        else:
+            stage1_ok = False
+            status_code = s1_code
+            status_name = solver.StatusName(s1_code)
+
+    # Stage 2: Optimize secondary soft preferences & fairness subject to proven min shortfall
+    if stage1_ok:
+        soft_terms = []
+        for (eid, bid, pid, sid, d_idx), var in x.items():
+            is_prim = any(
+                el.employee_id == eid and el.brand_id == bid and el.process_id == pid and el.is_primary
+                for el in eligibilities
+            )
+            if is_prim:
+                soft_terms.append(config.weight_primary_assignment * var)
+            if pref_offs.get(eid) == dates[d_idx].weekday():
+                soft_terms.append(-config.weight_preferred_off * var)
+
+        if employees:
+            emp_loads = []
+            for e in employees:
+                load_var = model.NewIntVar(0, len(dates), f"load_{e.id}")
+                model.Add(load_var == sum(work_day[(e.id, d_idx)] for d_idx in range(len(dates))))
+                emp_loads.append(load_var)
+            max_load = model.NewIntVar(0, len(dates), "max_load")
+            min_load = model.NewIntVar(0, len(dates), "min_load")
+            model.AddMaxEquality(max_load, emp_loads)
+            model.AddMinEquality(min_load, emp_loads)
+            soft_terms.append(-config.weight_workload_fairness * (max_load - min_load))
+
+        if soft_terms:
+            model.Maximize(sum(soft_terms))
+
+        status_code = solver.Solve(model)
+        status_name = solver.StatusName(status_code)
+
     used_fallback = False
 
     if status_code in (cp_model.OPTIMAL, cp_model.FEASIBLE):

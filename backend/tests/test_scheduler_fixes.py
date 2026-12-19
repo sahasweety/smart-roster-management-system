@@ -123,7 +123,6 @@ def test_3_8_9_two_person_coverage_insufficient_staff_infeasible_stays_draft_and
     db.commit()
 
     res = generate_monthly_roster(db, month=3, year=2027)
-    assert res.used_fallback is True
     assert res.roster_period.status == "draft"
     assert res.mandatory_conflicts >= 1
 
@@ -227,12 +226,19 @@ def test_7_fallback_uses_multiple_shifts(db):
     ])
     db.commit()
 
-    # Force fallback by making 7-day coverage impossible for 1 employee
-    res = generate_monthly_roster(db, month=3, year=2027)
-    assert res.used_fallback is True
+    # Call fallback directly to verify multi-shift allocation
+    from app.services.scheduling.engine import _deterministic_fallback_assign
+    rp = RosterPeriod(month=3, year=2027, version=1, status="draft")
+    db.add(rp)
+    db.flush()
+    reqs = db.query(CoverageRequirement).all()
+    eligs = db.query(EmployeeBrandProcessAssignment).all()
+    dates = [date(2027, 3, d) for d in range(1, 32)]
+    _deterministic_fallback_assign(db, rp, [e], eligs, [s1, s2], reqs, dates, set())
+    db.commit()
     used_shifts = {
         a.shift_definition_id
-        for a in db.query(RosterAssignment).filter(RosterAssignment.roster_period_id == res.roster_period.id).all()
+        for a in db.query(RosterAssignment).filter(RosterAssignment.roster_period_id == rp.id).all()
     }
     assert len(used_shifts) == 2
 
@@ -439,3 +445,32 @@ def test_14_assessment_change_handling_workflow(db):
     conflicts_after = validate_roster_period(db, res.roster_period.id)
     assert not any(c.date == target_d and c.is_mandatory_violation for c in conflicts_after)
     assert db.query(RosterEditAudit).filter_by(roster_period_id=res.roster_period.id).count() == 1
+
+
+def test_15_lexicographic_minimizes_shortfall_before_preferences(db):
+    from app.models import PreferredWeeklyOff
+
+    _base_shift(db)
+    b = Brand(name="LexBrand", code="LEX")
+    p = Process(name="CS", code="CS")
+    e = Employee(employee_code="E1", name="Emp 1", email="e1@t.io", mandatory_rest_days_per_week=1)
+    db.add_all([b, p, e])
+    db.flush()
+    db.add_all([
+        EmployeeBrandProcessAssignment(employee_id=e.id, brand_id=b.id, process_id=p.id, is_primary=True),
+        PreferredWeeklyOff(employee_id=e.id, day_of_week=0),  # Prefers Monday off
+        OperatingCalendar(
+            brand_id=b.id,
+            calendar_type="exclude_sundays_and_holidays",
+            working_days=[0, 1, 2, 3, 4, 5],
+            operates_on_holidays=False,
+        ),
+        CoverageRequirement(brand_id=b.id, process_id=p.id, min_daily_staff=1),
+    ])
+    db.commit()
+
+    # Even though employee prefers Monday off, brand is open Mon-Sat (closed Sun),
+    # so lexicographic Stage 1 must achieve 0 coverage gaps.
+    res = generate_monthly_roster(db, month=3, year=2027)
+    assert res.solver_status == "OPTIMAL"
+    assert res.mandatory_conflicts == 0
